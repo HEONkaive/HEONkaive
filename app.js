@@ -1107,6 +1107,11 @@
     }
     const data=window.HEON_ARCHIVE_DATA?.professors?.[meta.id];
     if(!data)throw Error(`문제 데이터가 비어 있습니다: ${meta.id}`);
+    const added=window.HEON_H2_MORE?.[meta.id];
+    if(added?.length){
+      const ids=new Set(data.questions.map(q=>q.id));
+      return {...data,questions:[...data.questions,...added.filter(q=>!ids.has(q.id))]};
+    }
     return data;
   }
   async function loadProfessor(id) {
@@ -2225,7 +2230,10 @@
       case 'home':view='home';mobileMenuOpen=false;render();if(leaderboardConfigured())loadSharedLeaderboard(selectedSubject,'22');window.scrollTo(0,0);break;
       case 'scroll-courses':root.querySelector('#professor-picker')?.scrollIntoView({behavior:'smooth',block:'start'});break;
       case 'subject':selectedSubject=btn.dataset.id;currentProfessor=null;view='home';mobileMenuOpen=false;render();break;
-      case 'subject-home':selectedSubject=btn.dataset.id;currentProfessor=null;view='home';render();if(leaderboardConfigured())loadSharedLeaderboard(selectedSubject,'22');window.scrollTo(0,0);break;
+      case 'subject-home':selectedSubject=btn.dataset.id;currentProfessor=null;view='home';render();
+        await Promise.allSettled(subjectById(btn.dataset.id).professors.map(p=>loadProfessor(p.id)));
+        if(selectedSubject!==btn.dataset.id||view!=='home')break;
+        render();if(leaderboardConfigured())loadSharedLeaderboard(selectedSubject,'22');window.scrollTo(0,0);break;
       case 'home-mode':homeStudyType=['professor','unit','year'].includes(btn.dataset.mode)?btn.dataset.mode:'professor';render();break;
       case 'start-year-exam':await selectSubjectExam(btn.dataset.year);break;
       case 'choose-unit-professor':chosenUnitProfessor=btn.dataset.id;await loadProfessor(chosenUnitProfessor);render();break;

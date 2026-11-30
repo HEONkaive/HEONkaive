@@ -352,7 +352,7 @@
     if(!masterCanEditExplanation()&&!(q.manualEvidence||[]).some(x=>x.image||x.src))return '';
     const items=(q.manualEvidence||[]).filter(x=>x.image||x.src||masterCanEditExplanation());
     return `<section class="master-manual-evidence"><div class="section-head"><h4 class="section-title">추가 강의안 첨부</h4><span class="fine">${(q.manualEvidence||[]).filter(x=>x.image||x.src).length}개</span></div>
-      ${items.map((item,i)=>item.image||item.src?`<article class="evidence-item"><div class="evidence-meta"><div class="lecture-source-line"><span class="file-page">${esc(item.page?'PDF '+item.page+'쪽':'페이지 미입력')}</span><span class="file-name">${esc(item.file||'관리자 직접 첨부 강의안')}</span></div></div><img class="evidence-image" src="${esc(item.image||item.src)}" alt="${esc(item.file||'추가 강의안 원본')}" loading="lazy" data-action="zoom" data-caption="${esc(item.file||'추가 강의안')} · ${esc(item.page||'페이지 미입력')}"><div class="zoom-label">이미지를 누르면 확대됩니다 ⤢</div></article>`:
+      ${items.map((item,i)=>item.image||item.src?`<article class="evidence-item"><div class="evidence-meta"><div class="lecture-source-line"><span class="file-page">${esc(item.page?item.page+'p':'페이지 미입력')}</span><span class="file-name">${esc(item.file||'관리자 직접 첨부 강의안')}</span></div></div><img class="evidence-image" src="${esc(item.image||item.src)}" alt="${esc(item.file||'추가 강의안 원본')}" loading="lazy" data-action="zoom" data-caption="${esc(item.file||'추가 강의안')} · ${esc(item.page||'페이지 미입력')}"><div class="zoom-label">이미지를 누르면 확대됩니다 ⤢</div></article>`:
         `<div class="master-empty-lecture-box">강의안 이미지 미첨부 · 해설 수정에서 파일을 등록하세요.</div>`).join('')}
       ${masterCanEditExplanation()&&(q.manualEvidence||[]).length<4?`<button class="button secondary small" data-action="master-evidence-quick-add">▧ 네모박스 생성하기 (${(q.manualEvidence||[]).length}/4)</button>`:''}
     </section>`;
@@ -804,6 +804,11 @@
     state.reviewSchedule[key]={streak,lastResult:status,reviewCount:Number(previous.reviewCount||0)+1,
       lastReviewedAt:now.toISOString(),dueAt:new Date(now.getTime()+days*86400000).toISOString(),updatedAt:now.toISOString()};
   }
+  function seniorProofHTML(q){
+    const imgs=[q.seniorProof,q.seniorNotes,q.alternateSource].filter(Boolean);
+    if(!imgs.length)return '';
+    return '<details class="question-audit-history"><summary>선배 필기 · 기출 대조</summary>'+imgs.map(src=>'<img loading="lazy" style="max-width:100%" src="'+esc(src)+'" alt="기출 원본 필기">').join('')+'</details>';
+  }
   function questionAuditHTML(q){
     const status=q.validation?.stage;
     const label=status==='accepted'?'강의안 검증':status==='exam_answer_key'?'공식 정답표':
@@ -1107,12 +1112,16 @@
     }
     const data=window.HEON_ARCHIVE_DATA?.professors?.[meta.id];
     if(!data)throw Error(`문제 데이터가 비어 있습니다: ${meta.id}`);
-    const added=window.HEON_H2_MORE?.[meta.id];
-    if(added?.length){
-      const ids=new Set(data.questions.map(q=>q.id));
-      return {...data,questions:[...data.questions,...added.filter(q=>!ids.has(q.id))]};
-    }
-    return data;
+    const review=window.HEON_H2_REVIEW;
+    if(!meta.id.startsWith('h2-'))return data;
+    const seen=new Set();
+    const merged=[...data.questions,...(window.HEON_H2_MORE?.[meta.id]||[]),...(review?.newByProfessor?.[meta.id]||[])];
+    const questions=merged.filter(q=>!seen.has(q.id)&&seen.add(q.id)).map(q=>{
+      const change=review?.updates?.[q.id];
+      if(!change||!Object.keys(change.after).every(k=>JSON.stringify(q[k])===JSON.stringify(change.before[k])))return q;
+      return {...q,...change.after};
+    });
+    return {...data,questions};
   }
   async function loadProfessor(id) {
     if(professorCache.has(id)) return professorCache.get(id);
@@ -1122,7 +1131,7 @@
     const ids=new Set();
     for(const q of data.questions){if(ids.has(q.id))throw Error(`중복 문제 ID: ${q.id}`);ids.add(q.id);}
     for(const q of data.questions){updateQuestionExplanation(q);applyQuestionContent(q);}
-    data.questions.sort((a,b)=>(yearSortValue(a.year)-yearSortValue(b.year))||(a.number-b.number)||a.id.localeCompare(b.id));
+    data.questions.sort((a,b)=>shortsLast(a,b)||(yearSortValue(a.year)-yearSortValue(b.year))||(a.number-b.number)||a.id.localeCompare(b.id));
     professorCache.set(id,data);return data;
   }
   async function selectProfessor(id, keepYear=false) {
@@ -1143,7 +1152,7 @@
       const prof=professorCache.get(meta.id);if(!prof)continue;
       for(const q of prof.questions||[]){
         if(q.professorOnly || q.excludeYearExam || q.isPrediction || String(q.year)!==String(year))continue;
-        const prev=collected.find(other=>other.label===q.label && normalizeText(other.prompt).slice(0,42)===normalizeText(q.prompt).slice(0,42));
+        const prev=collected.find(other=>other.label===q.label && normalizeText(other.prompt)===normalizeText(q.prompt) && other.type===q.type && JSON.stringify(other.choices)===JSON.stringify(q.choices) && JSON.stringify(other.figureImages)===JSON.stringify(q.figureImages));
         if(prev) {duplicate.push({label:q.label,kept:prev.id,other:q.id});continue;}
         // Different questions sharing a number remain separate. Never silently drop a professor's material.
         collected.push(q);
@@ -1156,7 +1165,7 @@
       ?(a,b)=>subject.professors.findIndex(p=>p.id===a.professor)-subject.professors.findIndex(p=>p.id===b.professor)
         ||(a.number-b.number)||a.id.localeCompare(b.id)
       :(a,b)=>(a.number-b.number)||a.professor.localeCompare(b.professor));
-    return {items,duplicates:duplicate};
+    items.sort(shortsLast);return {items,duplicates:duplicate};
   }
   async function selectSubjectExam(year){
     try{
@@ -1228,11 +1237,12 @@
     if(evidenceDisplayKey!==key){evidenceCollapsedKey='';evidenceDisplayKey=key;}
     if(hasSubmittedBefore(q)&&evidenceCollapsedKey!==key)infoExpanded=true;
   }
+  function shortsLast(a,b){return Number(a.type==='short')-Number(b.type==='short');}
   function scopedQuestions() {
     let arr=questions().filter(q=>currentYear==='all'||String(q.year)===currentYear);
     if(filter==='bookmarked')arr=arr.filter(q=>isBookmark(q));
     if(filter==='wrong')arr=arr.filter(q=>evaluation(q)==='wrong'||(editingQuestionKey===questionViewKey(q)&&hasSubmittedBefore(q)));
-    return arr;
+    return arr.sort(shortsLast);
   }
   function currentQuestion() {
     const items=scopedQuestions();
@@ -1464,15 +1474,10 @@
       const total=sizes.reduce((sum,h)=>sum+h,0);
       // The FIRST actual lecture illustration belongs to the left column;
       // only move later material right after that illustration is complete.
-      const firstImage=blocks.findIndex(el=>el.matches('.evidence-item') ||
-        !!el.querySelector('img.evidence-image'));
-      const prefix=sizes.slice(0,Math.max(0,firstImage)).reduce((a,b)=>a+b,0);
-      const requireFirstImage=firstImage>=0 && prefix<1100;
-      const minSplit=requireFirstImage?Math.min(blocks.length,firstImage+1):1;
       let split=blocks.length,least=Infinity,leftHeight=0;
       for(let i=1;i<blocks.length;i++){
         leftHeight+=sizes[i-1];
-        if(i<minSplit)continue;
+        
         const rightHeight=total-leftHeight;
         // Preserve original top-to-bottom reading order; prefer balanced
         // columns, without moving the first piece of lecture evidence away.
@@ -1774,7 +1779,7 @@
       (ungradedArchive||status==='pending'?'warn':'ok');
     return `<section class="exam-panel" data-question-id="${esc(q.id)}"><div class="question-header">
       <div class="question-heading-line"><div class="question-heading-text"><div class="question-id">QUESTION / ${esc(q.label)}</div><h2 class="question-num"><span>${esc(q.label)}</span><span class="question-teacher">${esc(yearExamTeacherLabel(q.professor,q))}</span><span class="question-index">${curr+1} / ${scope.length}</span></h2></div>${matchMedia('(max-width:760px)').matches?'':(window.HeonInk?.controls(q.id)||'')}</div>
-      <div class="question-info-line"><div class="question-meta"><span class="pill ${validationPillClass}">${verifiedDisplay}</span><span class="pill">${esc(yearName(q.year))}</span>${submission(q)?`<span class="pill blue">제출 완료</span>`:''}</div>
+      <div class="question-info-line"><div class="question-meta"><span class="pill ${validationPillClass}">${verifiedDisplay}</span>${submission(q)?`<span class="pill blue">제출 완료</span>`:''}</div>
       <div class="question-head-actions"><button class="bookmark" data-action="bookmark" data-id="${esc(q.id)}" title="북마크" aria-pressed="${isBookmark(q)}">${isBookmark(q)?'★':'☆'}</button>${masterQuestionButton(q)}<button class="icon-btn report-question-btn" data-action="report-popup" data-question-id="${esc(q.id)}" title="문항 번호·설명·이미지를 첨부해 오류 제보" aria-label="${esc(q.label)}번 문제 오류 제보하기">✎ 제보하기</button><button class="icon-btn" data-action="toggle-evidence">${infoExpanded?'해설 접기':'해설 열기'}</button></div></div></div>
       ${masterQuestionTools(q)}
       <div class="prompt">${esc(formatPrompt(q.prompt||'원본 이미지에서 문제 본문을 확인하세요.'))}</div>
@@ -1786,7 +1791,7 @@
       q.sourceImageOnly?`<p class="review-note">PDF에 있는 원래 선택지를 위 이미지에서 확인하고, 답 번호를 선택하세요. 원문 문구를 임의로 다시 쓰지 않았습니다.</p><div class="options archive-number-options">${Array.from({length:Math.min(10,Math.max(1,Number(q.imageChoiceCount)||5))},(_,i)=>i+1).map(n=>`<button class="option ${checked.includes(n)?'selected':''} ${submission(q)&&answer!=null&&answers.includes(n)?'correct-choice':''}" data-action="choose" data-number="${n}" aria-pressed="${checked.includes(n)}"><span class="option-letter">${circles[n-1]||n}</span><span class="option-text">${n}번 선택</span></button>`).join('')}</div>${maxSelection>1?`<p class="help-text">복수 정답 ${maxSelection}개를 선택하세요.</p>`:''}`:
       `<p class="review-note">텍스트 선택지의 판독이 불완전합니다. 아래 원본에서 선택지 번호와 문장을 확인한 후 답 번호를 선택하세요.</p><div class="options">${circles.map((v,i)=>`<button class="option ${checked.includes(i+1)?'selected':''} ${submission(q)&&answer!=null&&answers.includes(i+1)?'correct-choice':''}" data-action="choose" data-number="${i+1}"><span class="option-letter">${v}</span><span class="option-text">${i+1}번 선택지 — 원본 캡처 확인</span></button>`).join('')}</div>`}
       ${renderResult(q,grading)}
-      ${q.subject==='growth-aging'&&q.source?.name?`<p class="fine">기출 · ${esc(q.source.name)} · PDF ${esc(q.source.page)}쪽</p>`:''}${q.source?.image?`<details class="source-card"><summary>기출 원본 이미지 보기 · ${esc(q.source.name)}${q.source.page?' · PDF '+q.source.page+'페이지':''}</summary><img class="source-image" src="${esc(q.source.image)}" alt="${esc(q.label)} 기출 원본 캡처" loading="lazy" data-action="zoom" data-caption="${esc(q.source.name)}${q.source.page?' · PDF '+q.source.page+'페이지':''}"><p class="source-warning">기출 원본에는 기존 필기와 정답 표기가 포함되어 있을 수 있습니다. 채점 기준과 해설은 오른쪽 정답 근거 영역에서 확인할 수 있습니다.</p>${q.transcriptionWarning?`<p class="source-warning">${esc(q.transcriptionWarning)}</p>`:''}</details>`:`<div class="review-note" style="margin-top:15px">기출 원본 파일의 별도 이미지가 제공되지 않았습니다. 문제와 선택지는 사용자가 제공한 원문을 기준으로 입력했습니다.</div>`}
+      ${q.subject==='growth-aging'&&q.source?.name?`<p class="fine">기출 · ${esc(q.source.name)} · PDF ${esc(q.source.page)}쪽</p>`:''}${q.source?.image&&(q.subject!=='hematology-2'||submission(q))?`<details class="source-card"><summary>기출 원본 이미지 보기 · ${esc(q.source.name)}${q.source.page?' · '+q.source.page+'p':''}</summary><img class="source-image" src="${esc(q.source.image)}" alt="${esc(q.label)} 기출 원본 캡처" loading="lazy" data-action="zoom" data-caption="${esc(q.source.name)}${q.source.page?' · '+q.source.page+'p':''}"><p class="source-warning">기출 원본에는 기존 필기와 정답 표기가 포함되어 있을 수 있습니다. 채점 기준과 해설은 오른쪽 정답 근거 영역에서 확인할 수 있습니다.</p>${q.transcriptionWarning?`<p class="source-warning">${esc(q.transcriptionWarning)}</p>`:''}</details>`:`<div class="review-note" style="margin-top:15px">기출 원본 파일의 별도 이미지가 제공되지 않았습니다. 문제와 선택지는 사용자가 제공한 원문을 기준으로 입력했습니다.</div>`}
       <div class="question-footer"><div class="quiz-actions"><div class="row"><button class="button secondary small" data-action="step" data-direction="-1" ${curr<=0?'disabled':''}>← 이전</button><button class="button secondary small" data-action="step" data-direction="1" ${curr===scope.length-1?'disabled':''}>다음 →</button></div><div class="row">${restoringReview?'<button class="button ghost small" data-action="back-review">← Review</button>':''}<button class="button ${r.submitted?'secondary':''}" data-action="submit" ${q.archiveUnrecovered?'':q.type==='short'?(!String(r.selected||'').trim()?'disabled':''):(!checked.length?'disabled':'')}>${q.archiveUnrecovered?'미복원 확인 완료':hasSubmittedBefore(q)?'다시 제출':'답안 제출'} &nbsp; ✓</button></div></div>${saysAllCompleted()?`<div class="result-box correct"><b>전체 문항 풀이가 완료되었습니다.</b><p>정답 검토 필요 문항을 제외한 결과는 Review에서 확인할 수 있습니다.</p><button class="button small review-button" data-action="open-review" style="margin-top:11px">최종 Review 열기 →</button></div>`:''}</div>
     </section>`;
   }
@@ -1815,8 +1820,8 @@
     const refs=meta.lectureReferences||[];
     const lectures=meta.lectureImages||[];
     const evidences=lectures.map((fig,i)=>`<article class="evidence-item archive-lecture-item">
-      ${fig.file||fig.page?`<div class="evidence-meta"><div class="lecture-source-line"><span class="file-page">${esc(fig.page?'PDF '+fig.page+'쪽':'페이지 미입력')}</span><span class="file-name">${esc(fig.file||'관리자 변경 강의안')}</span></div></div>`:''}
-      <img class="evidence-image" src="${esc(fig.src||fig.image||'')}" alt="${esc(fig.alt||'PDF 원본 강의안 부분 발췌')}" loading="lazy" data-action="zoom" data-caption="${esc(fig.file||'홍기연 강의안')} · ${esc(fig.page?'PDF '+fig.page+'쪽':meta.displayLabel||yearName(q.year))} · 근거 ${i+1}"/>
+      ${fig.file||fig.page?`<div class="evidence-meta"><div class="lecture-source-line"><span class="file-page">${esc(fig.page?fig.page+'p':'페이지 미입력')}</span><span class="file-name">${esc(fig.file||'관리자 변경 강의안')}</span></div></div>`:''}
+      <img class="evidence-image" src="${esc(fig.src||fig.image||'')}" alt="${esc(fig.alt||'PDF 원본 강의안 부분 발췌')}" loading="lazy" data-action="zoom" data-caption="${esc(fig.file||'홍기연 강의안')} · ${esc(fig.page?fig.page+'p':meta.displayLabel||yearName(q.year))} · 근거 ${i+1}"/>
       <div class="zoom-label">이미지를 누르면 확대됩니다 ⤢</div></article>`).join('');
     return `<aside class="evidence-panel pdf-archive-evidence"><div class="evidence-head"><div><div class="evidence-kicker">USER-PROVIDED PDF · v1.3</div><h3>원문 정답 및 해설</h3></div><button class="icon-btn" data-action="toggle-evidence" title="해설 접기">✕</button></div>
       <div class="question-meta" style="margin-top:12px"><span class="pill ${pending?'warn':'blue'}">${pending?'⚠ PDF 원문에서 판정 보류':'● 제공 PDF에 수록된 답안'}</span><span class="pill">${esc(meta.displayLabel||yearName(q.year))} · 홍기연</span></div>
@@ -1878,7 +1883,7 @@
     const accepted=q.validation.stage==='accepted';const officialKey=q.validation.stage==='exam_answer_key';const highlighted=q.validation.stage==='highlight_reviewed';const userConfirmed=q.validation.stage==='user_confirmed';const ans=effectiveAnswer(q);const audit2026=q.validation?.supplemental2026;const sourceMatch2026=userConfirmed&&audit2026?.status==='match';
     const usedCustom=Object.prototype.hasOwnProperty.call(state.customAnswers,q.id);
     const userEvidence=Array.isArray(q.evidence)&&q.evidence.length>0;
-    const refs=(accepted||sourceMatch2026||(userConfirmed||officialKey)&&userEvidence)?q.evidence:q.candidateEvidence||[];
+    const refs=(accepted||sourceMatch2026||(userConfirmed||officialKey||highlighted)&&userEvidence)?q.evidence:q.candidateEvidence||[];
     const confirmed=(accepted||sourceMatch2026)&&!usedCustom;const userDesignated=userConfirmed||usedCustom;const originalAccepted=accepted&&!usedCustom;
     const answerText=(a)=>q.type==='short'?String(a):[...(Array.isArray(a)?a:[a])].map(n=>{
       const item=q.choices.find(c=>c.number===n);return `${circles[n-1]||n} ${item?item.text:''}`;
@@ -1887,10 +1892,10 @@
       <div class="question-meta" style="margin-top:12px">${q.subject==='growth-aging'?('<span class="pill">'+(q.answerSource==='ai_interpretation'?'AI 해설':'강의안 대조')+'</span>'):confirmed?(sourceMatch2026?'<span class="pill ok">✓ 2026 강의안 대조 완료</span>':'<span class="pill ok">✓ 1차 원문 확인</span><span class="pill ok">✓ 2차 보기 검증</span>'):audit2026?.status==='conflict'?'<span class="pill ok">✓ 정답 확인 · 강의안 내용 비교 필요</span>':audit2026?.status==='partial'?'<span class="pill ok">✓ 정답 확인 · 관련 강의안 참고</span>':userDesignated?'<span class="pill ok">✓ 정답 확인</span>':highlighted?'<span class="pill ok">✓ 기출·해설 정답 확인</span>':officialKey?'<span class="pill blue">● 22학번 시험지 정답표 확인 · 강의안 근거 별도</span>':'<span class="pill warn">! 근거 미채택</span>'}</div>
       ${ans!=null?`<div class="result-box ${confirmed||userDesignated||highlighted||officialKey?'correct':'pending'}"><b>${userDesignated?'정답':officialKey?'시험 정답표':highlighted?'정답':q.answerSource==='ai_interpretation'?'AI 해설 답안':'강의안 검증 정답'} · ${esc(answerText(ans))}</b><p>${userDesignated?(usedCustom?'현재 정답 기준으로 채점하며, 직접 변경한 답은 이 브라우저에 저장됩니다.':sourceMatch2026?'2026년 강의안의 관련 내용을 다시 확인했습니다.':'아래 강의안과 선택지별 해설을 함께 확인하세요.'):officialKey?'22학번 시험지의 공식 정답표에 기재된 답안입니다.':highlighted?'기출 원본과 별도 해설의 정답 표시를 비교했습니다.':q.answerSource==='ai_interpretation'?'직접 근거를 찾지 못해 AI 해석을 적용했습니다.':'강의안 원문을 대조해 채택한 답안입니다.'}</p></div>`:
       '<div class="review-note">정답 검토 필요: 강의안에서 확실한 정답 근거를 확인하지 못하여 정답을 지정하지 않았습니다.</div>'}
-      ${studyAiExplanation(q)?`<div class="ai-study-explanation"><b>✦ AI 학습 해설 · 강의안 검증 근거와 구분</b><p>${esc(studyAiExplanation(q))}</p></div>`:''}${q.explanation?`<p class="evidence-explanation">${!accepted&&!sourceMatch2026?'<b>'+(officialKey?'22학번 시험지 정답표 기준 · 강의안 검증과 구분':highlighted?'형광펜·별도 해설 대조 · 강의안 검증과 구분':userConfirmed?'선택지 및 근거 해설':q.answerSource==='ai_interpretation'?'AI 해설':'검토용 해설 · 정답 미확정')+'</b> · ':''}${esc(studyCopy(q.explanation))}</p>`:''}${choiceReasonList(q)}${renderExplanationImages(q)}${questionAuditHTML(q)}${!accepted&&!sourceMatch2026&&studyNote(q)?`<p class="review-note">${esc(studyNote(q))}</p>`:''}${audit2026&&audit2026.status!=='match'?`<p class="review-note">2026 강의안 재검토: ${esc(studyCopy(audit2026.decisionReason))}</p>`:''}
+      ${studyAiExplanation(q)?`<div class="ai-study-explanation"><b>✦ AI 학습 해설 · 강의안 검증 근거와 구분</b><p>${esc(studyAiExplanation(q))}</p></div>`:''}${q.explanation?`<p class="evidence-explanation">${!accepted&&!sourceMatch2026?'<b>'+(officialKey?'22학번 시험지 정답표 기준 · 강의안 검증과 구분':highlighted?'형광펜·별도 해설 대조 · 강의안 검증과 구분':userConfirmed?'선택지 및 근거 해설':q.answerSource==='ai_interpretation'?'AI 해설':'검토용 해설 · 정답 미확정')+'</b> · ':''}${esc(studyCopy(q.explanation))}</p>`:''}${choiceReasonList(q)}${renderExplanationImages(q)}${seniorProofHTML(q)}${questionAuditHTML(q)}${!accepted&&!sourceMatch2026&&studyNote(q)?`<p class="review-note">${esc(studyNote(q))}</p>`:''}${audit2026&&audit2026.status!=='match'?`<p class="review-note">2026 강의안 재검토: ${esc(studyCopy(audit2026.decisionReason))}</p>`:''}
       ${officialKey&&q.answerKey?.image?`<details class="source-card exam-answer-key"><summary>22학번 공식 정답표 원본 · PDF 마지막 7페이지 (클릭하여 보기)</summary><p class="source-warning">왼쪽 1~5번·오른쪽 6~10번을 묶어 읽는 표입니다. 8번은 ①·②·④ 복수 정답입니다. 강의안 근거 이미지와는 별개입니다.</p><img class="source-image" src="${esc(q.answerKey.image)}" alt="22학번 시험지 7쪽 공식 정답표" loading="lazy" data-action="zoom" data-caption="22학번 시험지 PDF 7쪽 · 객관식 1~68번 공식 정답표"></details>`:''}
       <div class="section-head"><h4 class="section-title" style="font-size:14px">${confirmed?'채택된 강의안 원본':userConfirmed&&userEvidence?'해설 참고 강의안':'검토용 강의안 원본'}</h4><span class="fine">${refs.length}페이지</span></div>
-      ${refs.length?refs.map(e=>`<article class="evidence-item"><div class="evidence-meta"><div class="lecture-source-line"><span class="file-page">PDF ${e.page}페이지${e.lectureYear?' · '+esc(e.lectureYear)+'년':''}</span><span class="file-name">${esc(e.file)}</span></div>${confirmed&&e.quote?`<div class="quote">원문 확인 기준: ${esc(e.quote)}</div>`:''}</div><img class="evidence-image" src="${esc(e.image)}" alt="${esc(e.file)} ${e.page}페이지 ${confirmed?'검증 근거':'검토용 자료'}" loading="lazy" data-action="zoom" data-caption="${esc(e.file)} · PDF ${e.page}페이지"><div class="zoom-label">이미지를 누르면 확대됩니다 ⤢</div></article>`).join(''):'<div class="empty" style="padding:21px">일치하는 강의안 페이지를 확보하지 못했습니다. 관련 없는 이미지로 근거를 대체하지 않았습니다.</div>'}
+      ${refs.length?refs.map(e=>`<article class="evidence-item"><div class="evidence-meta"><div class="lecture-source-line"><span class="file-page">${e.page}p${e.lectureYear?' · '+esc(e.lectureYear)+'년':''}</span><span class="file-name">${esc(e.file)}</span></div>${confirmed&&e.quote?`<div class="quote">원문 확인 기준: ${esc(e.quote)}</div>`:''}</div><img class="evidence-image" src="${esc(e.image)}" alt="${esc(e.file)} ${e.page}페이지 ${confirmed?'검증 근거':'검토용 자료'}" loading="lazy" data-action="zoom" data-caption="${esc(e.file)} · ${e.page}p"><div class="zoom-label">이미지를 누르면 확대됩니다 ⤢</div></article>`).join(''):'<div class="empty" style="padding:21px">일치하는 강의안 페이지를 확보하지 못했습니다. 관련 없는 이미지로 근거를 대체하지 않았습니다.</div>'}
       ${manualEvidenceHTML(q)}
       ${!confirmed&&!officialKey?`<section class="user-answer"><h4>직접 정답 지정</h4><p>강의안을 확인한 후 정답을 직접 지정할 수 있습니다. 선택 즉시 자동 저장되며 제출한 답안의 채점 상태가 변경됩니다.</p>${q.type==='short'?`<input class="search" id="custom-short" type="text" placeholder="정답 문장을 입력하세요" value="${esc(usedCustom?String(ans):'')}" style="width:100%;margin-bottom:8px"><button class="button small secondary" data-action="save-custom-short">정답 저장</button>`:
       `<div class="custom-answers">${Array.from({length:Math.max(5,q.choices?.length||5)},(_,i)=>{const a=i+1;const sel=ans!=null&&(Array.isArray(ans)?ans.includes(a):ans===a);return `<button class="number-pill ${sel?'active':''}" data-action="custom-answer" data-number="${a}" aria-pressed="${sel}">${circles[i]||i+1}</button>`}).join('')}</div><div class="row" style="margin-top:12px"><label class="fine"><input type="checkbox" data-action="custom-multi" ${state.customMulti[q.id]?'checked':''}> 복수 정답 지정</label></div>`}
@@ -1905,7 +1910,7 @@
     const symbol={correct:'정답',wrong:'오답',pending:'채점 보류','not-started':'미제출'}[status];
     const answerText=q.archivePdf?.gradingHold?(q.archivePdf.answerText||'검토 필요'):answerArr.length?answerArr.map(n=>q.type==='short'?String(n):(circles[n-1]||n)).join(' · '):'미확정';
     const imgs=(q.figureImages||[]).filter(x=>x.src||x.image);
-    const baseRefs=q.lectureAudit||q.validation?.stage==='exam_answer_key'&&q.evidence?.length||q.validation?.stage==='accepted'||(q.validation?.supplemental2026?.status==='match')?q.evidence||[]:q.candidateEvidence||[];
+    const baseRefs=q.validation?.stage==='highlight_reviewed'||q.lectureAudit||q.validation?.stage==='exam_answer_key'&&q.evidence?.length||q.validation?.stage==='accepted'||(q.validation?.supplemental2026?.status==='match')?q.evidence||[]:q.candidateEvidence||[];
     const refs=[...baseRefs,...(q.manualEvidence||[]).filter(item=>item.image||item.src)];
     return `<article class="review-detail" aria-live="polite"><div class="review-detail-head"><div><small>${esc(yearExamTeacherLabel(q.professor,q))} 교수님 · ${esc(q.label)}</small><h2>${studyMode==='year-exam'?(q.type==='short'?esc('주'+q.label.split('주').pop()):esc(String(q.number))):esc(q.label)}번 문제 <span class="review-status-badge ${status}">${symbol}</span></h2></div><button class="button secondary small" data-action="report-popup" data-question-id="${esc(q.id)}" title="문항 번호·설명·이미지를 첨부할 수 있어요">✎ 오류 제보하기</button><button class="button secondary small" data-action="review-question" data-id="${esc(q.id)}">문제풀이로 ↗</button></div>
       <div class="review-detail-prompt">${esc(formatPrompt(q.prompt))}</div>
@@ -1913,8 +1918,8 @@
       ${q.type==='short'?`<div class="review-readonly-choice"><b>내 답안</b> ${esc(chosen.join('')||'미제출')}</div>`:`<div class="review-readonly-choices">${(q.sourceImageOnly?Array.from({length:Math.min(10,Math.max(1,q.imageChoiceCount||5))},(_,i)=>({number:i+1,text:'원문 이미지 참고'})):(q.choices||[])).map(ch=>`<div class="review-readonly-choice ${answerArr.includes(ch.number)?'correct':chosen.includes(ch.number)?'wrong':''}"><span>${circles[ch.number-1]||ch.number}</span>${esc(ch.text)} ${answerArr.includes(ch.number)?' ✓ 정답':''}${chosen.includes(ch.number)?' · 내 선택':''}</div>`).join('')}</div>`}
       <div class="review-key-line"><strong>정답: ${esc(answerText)}</strong> <span>내 답안: ${esc(chosen.length?chosen.map(n=>typeof n==='number'?(circles[n-1]||n):String(n)).join(', '):'미제출')}</span></div>
       </article><section class="review-detail-explanation" aria-label="선택한 문제의 해설 및 근거"><h3>해설 및 근거</h3>${q.explanationNotice?`<p class="review-note">${esc(q.explanationNotice)}</p>`:''}${q.lectureAudit?`<p class="review-note">${esc(lectureAuditLabel(q))}${q.lectureAudit.limitations?' · '+esc(q.lectureAudit.limitations):''}</p>`:''}<p>${esc(q.explanation||'등록된 해설이 없습니다. 관련 강의안과 기출 원본을 직접 대조해야 합니다.')}</p>${studyAiExplanation(q)?`<div class="ai-study-explanation"><b>✦ AI 학습 보충 (검증된 강의안과 구분)</b><p>${esc(studyAiExplanation(q))}</p></div>`:''}
-      ${refs.map(e=>`<div class="review-evidence-card"><small>${q.validation?.stage==='accepted'?'채택된 강의안 근거':'검토용 강의안 · 미채택'} · ${esc(e.file||'')} · ${esc(e.pageBasis?lecturePageLabel(e):'PDF '+e.page+'쪽')}</small><img src="${esc(e.image||e.src||'')}" alt="${esc(e.file||'강의안')} ${esc(e.page||'')}쪽" loading="lazy" data-action="zoom" data-caption="${esc(e.file||'')} · PDF ${esc(e.page)}쪽"/></div>`).join('')}
-      ${choiceReasonList(q)}${renderExplanationImages(q)}${questionAuditHTML(q)}${q.answerKey?.image?`<details class="source-card exam-answer-key"><summary>시험지 마지막 PDF 7페이지 정답표 (원본 보기)</summary><img class="source-image" src="${esc(q.answerKey.image)}" alt="공식 정답표" loading="lazy" data-action="zoom" data-caption="22학번 기출 공식 정답표 · 7페이지"/></details>`:''}
+      ${refs.map(e=>`<div class="review-evidence-card"><small>${q.validation?.stage==='accepted'?'채택된 강의안 근거':'검토용 강의안 · 미채택'} · ${esc(e.file||'')} · ${esc(e.pageBasis?lecturePageLabel(e):e.page+'p')}</small><img src="${esc(e.image||e.src||'')}" alt="${esc(e.file||'강의안')} ${esc(e.page||'')}쪽" loading="lazy" data-action="zoom" data-caption="${esc(e.file||'')} · PDF ${esc(e.page)}쪽"/></div>`).join('')}
+      ${choiceReasonList(q)}${renderExplanationImages(q)}${seniorProofHTML(q)}${questionAuditHTML(q)}${q.answerKey?.image?`<details class="source-card exam-answer-key"><summary>시험지 마지막 PDF 7페이지 정답표 (원본 보기)</summary><img class="source-image" src="${esc(q.answerKey.image)}" alt="공식 정답표" loading="lazy" data-action="zoom" data-caption="22학번 기출 공식 정답표 · 7페이지"/></details>`:''}
       ${q.subject==='growth-aging'&&q.source?.name?`<p class="fine">기출 · ${esc(q.source.name)} · PDF ${esc(q.source.page)}쪽</p>`:''}${q.source?.image?`<details class="source-card"><summary>기출 원본 확인</summary><img class="source-image" src="${esc(q.source.image)}" alt="기출 원본" loading="lazy" data-action="zoom" data-caption="${esc(q.label)} 원본"/></details>`:''}</section>`;
   }
   function renderReview() {

@@ -1496,3 +1496,5 @@ html[data-theme=light] .review-number-button.pending{background:#fff4d9;border-c
 .question-heading-text .question-teacher { min-width: 0; max-width: 100%; font-size: .875rem; line-height: 1.35; font-weight: 600; letter-spacing: normal; overflow-wrap: anywhere; }
 .question-heading-text .question-teacher:empty { display: none; }
 .question-heading-text .question-index { margin-left: 0; white-space: nowrap; }
+
+.file-page{white-space:nowrap!important;flex-shrink:0}.lecture-source-line .file-name{min-width:0;overflow-wrap:anywhere}

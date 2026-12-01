@@ -9,7 +9,7 @@
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
   const circles = ['①','②','③','④','⑤','⑥','⑦','⑧','⑨','⑩'];
   const TALLY_FORM_ID = '6DjZg5';
-  const PUBLIC_VERSION = '1.4.1';
+  const PUBLIC_VERSION = '1.5.0';
   const PUBLIC_RELEASE_DATE = '2026-11-22';
   const LEADERBOARD_IMAGE_BY_RANK = {1:'assets/ui/rank-first.png',2:'assets/ui/rank-second.png',3:'assets/ui/rank-third.png'};
   // Keep the underlying provenance, but omit internal answer-approval workflow from study copy.
@@ -1815,6 +1815,8 @@
   function renderPdfArchiveEvidence(q) {
     const meta=q.archivePdf;
     const pending=q.validation?.stage==='pending';
+    const csvConfirmed=q.answerConfirmation?.basis==='user_report_csv_2026_12_01';
+    const csvAnswer=csvConfirmed?auditAnswerText(q,effectiveAnswer(q)):'';
     const choices=Object.entries(q.choiceExplanations||{}).map(([n,t])=>
       `<div class="archive-choice-reason"><p><b>${esc(circles[Number(n)-1]||n)}</b> ${esc(t)}</p></div>`).join('');
     const refs=meta.lectureReferences||[];
@@ -1824,8 +1826,8 @@
       <img class="evidence-image" src="${esc(fig.src||fig.image||'')}" alt="${esc(fig.alt||'PDF 원본 강의안 부분 발췌')}" loading="lazy" data-action="zoom" data-caption="${esc(fig.file||'홍기연 강의안')} · ${esc(fig.page?fig.page+'p':meta.displayLabel||yearName(q.year))} · 근거 ${i+1}"/>
       <div class="zoom-label">이미지를 누르면 확대됩니다 ⤢</div></article>`).join('');
     return `<aside class="evidence-panel pdf-archive-evidence"><div class="evidence-head"><div><div class="evidence-kicker">USER-PROVIDED PDF · v1.3</div><h3>원문 정답 및 해설</h3></div><button class="icon-btn" data-action="toggle-evidence" title="해설 접기">✕</button></div>
-      <div class="question-meta" style="margin-top:12px"><span class="pill ${pending?'warn':'blue'}">${pending?'⚠ PDF 원문에서 판정 보류':'● 제공 PDF에 수록된 답안'}</span><span class="pill">${esc(meta.displayLabel||yearName(q.year))} · 홍기연</span></div>
-      <div class="result-box ${pending?'pending':'correct'}"><b>PDF 원문 답안 · ${esc(meta.answerText||'판정 불가')}</b>${pending?'<p>PDF에 명시된 판정 유보 상태를 그대로 유지합니다.</p>':''}</div>
+      <div class="question-meta" style="margin-top:12px"><span class="pill ${pending?'warn':'blue'}">${csvConfirmed?'✓ 오류 제보 반영 정답':pending?'⚠ PDF 원문에서 판정 보류':'● 제공 PDF에 수록된 답안'}</span><span class="pill">${esc(meta.displayLabel||yearName(q.year))} · 홍기연</span></div>
+      <div class="result-box ${pending?'pending':'correct'}"><b>${csvConfirmed?'정정 답안 · '+esc(csvAnswer):'PDF 원문 답안 · '+esc(meta.answerText||'판정 불가')}</b>${csvConfirmed?`<p>PDF 원문 답안 · ${esc(meta.answerText||'판정 불가')}</p>`:''}${pending?'<p>PDF에 명시된 판정 유보 상태를 그대로 유지합니다.</p>':''}</div>
       ${q.explanation?`<p class="evidence-explanation">${esc(q.explanation)}</p>`:''}
       ${lectures.length?`<section class="archive-lecture-section"><h4>정답의 강의안 근거</h4>${evidences}${refs.map(v=>`<p class="file-name">${esc(v)}</p>`).join('')}</section>`:''}
       ${meta.correctionText?`<section class="choice-reason-list archive-choice-list"><h4>나머지 보기 · PDF 원문 정정</h4><p>${esc(meta.correctionText)}</p></section>`:''}

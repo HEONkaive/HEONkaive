@@ -1119,7 +1119,16 @@
       }
       return {...q,choiceExplanations:reasons};
     });
-    return {...data,questions:enriched};
+    const practice=window.HEON_H2_PRACTICE;
+    const revised=enriched.map(q=>{
+      if(meta.id==='h2-blood' && q.yearTeacherLabel==='이승신(이현승 출제)')return {...q,yearTeacherLabel:'이현승 출제'};
+      const change=practice?.evidence[q.id];
+      if(change && q.prompt===change.prompt && JSON.stringify(q.answer)===JSON.stringify(change.answer) &&
+         JSON.stringify(q.evidence||[])===JSON.stringify(change.before))return {...q,evidence:change.after};
+      return q;
+    });
+    const professor=meta.id==='h2-blood' && data.professor.name==='이현승(이승신 파트)'?{...data.professor,name:meta.name}:data.professor;
+    return {...data,professor,questions:meta.id==='h2-lee'?revised.concat(practice?.questions||[]):revised};
   }
   async function loadProfessor(id) {
     if(professorCache.has(id)) return professorCache.get(id);
@@ -1210,14 +1219,20 @@
       state.lastProfessor=key;saveState();render();window.scrollTo(0,0);
     }catch(err){console.error(err);toast('단원 불러오기 실패: '+err.message);}
   }
+  function predictionSet(){
+    if(selectedSubject==='hematology-2')return {id:'h2-lee',name:'이승신',count:100};
+    if(selectedSubject==='hematology-1')return {id:'lee-kanggyu',name:'이강규',count:25};
+    return null;
+  }
   async function startPredictions(){
     try {
-      const prof=await loadProfessor('lee-kanggyu');
+      const set=predictionSet();if(!set)return;
+      const prof=await loadProfessor(set.id);
       const items=prof.questions.filter(q=>q.isPrediction);
       if(!items.length){toast('예상문제가 준비되지 않았습니다.');return;}
       studyMode='prediction';selectedExamYear=null;
-      currentProfessor={professor:{...prof.professor,id:'practice-lee-kanggyu',name:'이강규 예상문제',description:'AI 제작 연습문제 · 실제 기출이나 교수님 출제예고가 아닙니다.'},questions:items};
-      selectedSubject='hematology-1';currentYear='all';filter='all';reviewFilter='all';view='quiz';restoringReview=false;
+      currentProfessor={professor:{...prof.professor,id:'practice-'+set.id,name:set.name+' 예상문제',description:'AI 제작 연습문제 · 실제 기출이나 교수님 출제예고가 아닙니다.'},questions:items};
+      currentYear='all';filter='all';reviewFilter='all';view='quiz';restoringReview=false;
       currentId=items.find(q=>!submission(q))?.id||items[0].id;
       infoExpanded=submission(items.find(q=>q.id===currentId));render();window.scrollTo(0,0);
     } catch(err){console.error(err);toast('예상문제를 불러오지 못했습니다: '+err.message);}
@@ -1340,7 +1355,7 @@
     const name=currentProfessor.professor.name;
     const profId=currentProfessor.professor.id;
     if(studyMode==='prediction') {
-      if(!confirm('이강규 예상문제 풀이 기록만 초기화할까요?'))return;
+      if(!confirm(currentProfessor.professor.name+' 풀이 기록만 초기화할까요?'))return;
       for(const q of questions())clearModeRecord(q,'prediction');
       view='quiz';currentId=questions()[0]?.id;infoExpanded=false;saveState();render();return;
     }
@@ -1673,7 +1688,7 @@
       <section class="home-pick-panel"><div class="home-pick-heading"><div><div class="eyebrow">${esc(selected?.name||'')} · SELECT STUDY MODE</div><h2>어떻게 공부할까요?</h2></div><div class="home-pick-tools"><span class="pill blue">${profs.length}명 등록</span><button class="button secondary small" data-action="open-goals">◎ 학습 목표</button><button class="home-today-goal" data-action="open-goals" title="오늘 학습목표 열기">${todayGoalStatusHTML()}</button></div></div>
       <div class="study-mode-tabs" role="tablist" aria-label="문제풀이 방식"><button role="tab" aria-selected="${homeStudyType==='professor'}" class="mode-tab ${homeStudyType==='professor'?'active':''}" data-action="home-mode" data-mode="professor">교수님별로 풀기</button><button role="tab" aria-selected="${homeStudyType==='unit'}" class="mode-tab ${homeStudyType==='unit'?'active':''}" data-action="home-mode" data-mode="unit">단원별로 풀기</button><button role="tab" aria-selected="${homeStudyType==='year'}" class="mode-tab ${homeStudyType==='year'?'active':''}" data-action="home-mode" data-mode="year">학번별로 풀기</button></div>
       ${!profs.length?`<div class="empty home-empty">아직 등록된 문제가 없는 과목입니다.</div>`:
-       homeStudyType==='professor'?`<p class="home-pick-hint">교수님을 선택하면 전체 또는 특정 학번 문제를 풀 수 있습니다.</p><div class="home-course-list">${profs.map(p=>courseCard(p)).join('')}${selectedSubject==='hematology-1'&&profs.some(p=>p.id==='lee-kanggyu')?predictionCard():''}</div>`:homeStudyType==='unit'?`<p class="home-pick-hint">교수님을 선택하면 하단에 해당 강의안 주제별 단원이 나타납니다. 단원별 기록은 독립적으로 저장됩니다.</p><div class="home-unit-prof-grid">${profs.filter(p=>!p.professorOnly).map(p=>`<button class="home-unit-prof ${chosenUnitProfessor===p.id?'selected':''}" data-action="choose-unit-professor" data-id="${esc(p.id)}"><strong>${esc(p.name)} 교수님</strong><small>${unitGroups(p.id).length}개 단원</small></button>`).join('')}</div>${chosenUnitProfessor&&profs.some(p=>p.id===chosenUnitProfessor)?`<div class="unit-results-heading"><h3>${esc(profMeta(chosenUnitProfessor).name)} 교수님 단원 선택</h3><small>같은 교수님 전체 학습과는 별도 저장</small></div><div class="home-unit-grid">${unitGroups(chosenUnitProfessor).map(g=>{const a=stats(g.items,'unit');const pct=a.total?Math.round(100*a.completed/a.total):0;return `<button class="unit-card" data-action="start-unit" data-id="${esc(chosenUnitProfessor)}" data-unit="${esc(g.id)}"><strong>${esc(g.title)}</strong><small>${a.completed}/${a.total} 문제 · ${pct}% ${a.completed===a.total&&a.total?'✓':''}</small><span class="progress-track"><span class="progress-fill" style="width:${pct}%"></span></span></button>`}).join('')}</div>`:''}`:
+       homeStudyType==='professor'?`<p class="home-pick-hint">교수님을 선택하면 전체 또는 특정 학번 문제를 풀 수 있습니다.</p><div class="home-course-list">${profs.map(p=>courseCard(p)).join('')}${profs.some(p=>p.id===predictionSet()?.id)?predictionCard():''}</div>`:homeStudyType==='unit'?`<p class="home-pick-hint">교수님을 선택하면 하단에 해당 강의안 주제별 단원이 나타납니다. 단원별 기록은 독립적으로 저장됩니다.</p><div class="home-unit-prof-grid">${profs.filter(p=>!p.professorOnly).map(p=>`<button class="home-unit-prof ${chosenUnitProfessor===p.id?'selected':''}" data-action="choose-unit-professor" data-id="${esc(p.id)}"><strong>${esc(p.name)} 교수님</strong><small>${unitGroups(p.id).length}개 단원</small></button>`).join('')}</div>${chosenUnitProfessor&&profs.some(p=>p.id===chosenUnitProfessor)?`<div class="unit-results-heading"><h3>${esc(profMeta(chosenUnitProfessor).name)} 교수님 단원 선택</h3><small>같은 교수님 전체 학습과는 별도 저장</small></div><div class="home-unit-grid">${unitGroups(chosenUnitProfessor).map(g=>{const a=stats(g.items,'unit');const pct=a.total?Math.round(100*a.completed/a.total):0;return `<button class="unit-card" data-action="start-unit" data-id="${esc(chosenUnitProfessor)}" data-unit="${esc(g.id)}"><strong>${esc(g.title)}</strong><small>${a.completed}/${a.total} 문제 · ${pct}% ${a.completed===a.total&&a.total?'✓':''}</small><span class="progress-track"><span class="progress-fill" style="width:${pct}%"></span></span></button>`}).join('')}</div>`:''}`:
        `<p class="home-pick-hint">해당 학번의 모든 교수님 기출을 통합하여 풉니다. 완료하면 시험 결과를 확인할 수 있습니다.</p><div class="home-year-list">${yrs.map(year=>{const r=yearQuestionsForSubject(selectedSubject,year);const s=stats(r.items,'year-exam');const pct=s.total?Math.round(s.completed/s.total*100):0;const leaderboardBadge=String(year)==='22'?'<span class="year-special-badge">Leaderboard</span>':'';return `<button class="home-year-card ${s.total&&s.completed===s.total?'complete':s.completed?'partial':''}" data-action="start-year-exam" data-year="${year}" ${s.total?'':'disabled'}><span class="home-year-label"><strong>${year}학번 통합 기출 ${leaderboardBadge}</strong><small>${s.total}문항 · ${s.completed}문항 풀이 완료</small></span><span class="home-year-right"><strong>${pct}%${s.total&&s.completed===s.total?' ✓':''}</strong><span>${s.total?'시험 시작 →':'문항 없음'}</span></span><span class="home-year-progress"><i style="width:${pct}%"></i></span></button>`}).join('')}</div>`}
       <p class="home-disclaimer"><span>학습 기록은 브라우저에 자동 저장됩니다. 교수님별·단원별·학번별·AI 예상문제의 제출 답안과 북마크는 모두 독립 저장됩니다.</span><small class="site-version">v${esc(PUBLIC_VERSION)}</small></p></section></div>`;
   }
@@ -1684,10 +1699,10 @@
     return `<button class="course-card" data-action="professor" data-id="${esc(p.id)}"><div class="course-big-icon">${esc(p.name.slice(0,1))}</div><div class="course-main"><h3>${esc(p.displayName||`${p.name} 교수님`)} ${statusDot(professorCourseStage(p,data))}</h3><p>${s.total}문제 · ${s.unresolved}문항 정답 검토 필요</p><div class="progress-track"><div class="progress-fill ${s.total&&s.completed>=s.total?'done':''}" style="width:${pct}%"></div></div></div><div class="course-right"><strong>${pct}%</strong>${s.completed} / ${s.total} 완료</div></button>`;
   }
   function predictionCard(){
-    const data=professorCache.get('lee-kanggyu');
+    const set=predictionSet(),data=professorCache.get(set.id);
     const items=(data?.questions||[]).filter(q=>q.isPrediction);
     const a=stats(items,'prediction');const pct=a.total?Math.round(a.completed/a.total*100):0;
-    return `<button class="prediction-home-card" data-action="start-predictions"><strong>✦ 이강규 교수님 AI 예상문제 25제</strong><small>기출·학번별 시험과 분리 · ${a.completed}/${a.total||25} 풀이 완료 · ${pct}% →</small><span class="progress-track"><i class="progress-fill" style="width:${pct}%"></i></span></button>`;
+    return `<button class="prediction-home-card" data-action="start-predictions"><strong>✦ ${set.name} 교수님 AI 예상문제 ${set.count}제</strong><small>기출·학번별 시험과 분리 · ${a.completed}/${a.total||set.count} 풀이 완료 · ${pct}% →</small><span class="progress-track"><i class="progress-fill" style="width:${pct}%"></i></span></button>`;
   }
   function renderCourseHeader() {
     if(studyMode==='goal'){const s=stats(questions()),gp=goalProgress(goalSessionDate||studyDate());return `<div class="course-header compact-course-header"><div class="course-identity"><div class="eyebrow">DAILY STUDY GOAL</div><h1>${esc(goalSessionDate||studyDate())} 학습 목표</h1><p>${s.completed}/${s.total}문항 완료 · 선택한 교수님·단원·학번 중복 제외</p></div><div class="course-header-right"><div class="header-pills"><span class="pill blue">${s.total}문항</span><span class="pill ok">${gp.pct}% 달성</span><button class="button secondary small" data-action="open-goals">목표 편집</button></div></div></div>`;}
@@ -1789,7 +1804,7 @@
       q.sourceImageOnly?`<p class="review-note">PDF에 있는 원래 선택지를 위 이미지에서 확인하고, 답 번호를 선택하세요. 원문 문구를 임의로 다시 쓰지 않았습니다.</p><div class="options archive-number-options">${Array.from({length:Math.min(10,Math.max(1,Number(q.imageChoiceCount)||5))},(_,i)=>i+1).map(n=>`<button class="option ${checked.includes(n)?'selected':''} ${submission(q)&&answer!=null&&answers.includes(n)?'correct-choice':''}" data-action="choose" data-number="${n}" aria-pressed="${checked.includes(n)}"><span class="option-letter">${circles[n-1]||n}</span><span class="option-text">${n}번 선택</span></button>`).join('')}</div>${maxSelection>1?`<p class="help-text">복수 정답 ${maxSelection}개를 선택하세요.</p>`:''}`:
       `<p class="review-note">텍스트 선택지의 판독이 불완전합니다. 아래 원본에서 선택지 번호와 문장을 확인한 후 답 번호를 선택하세요.</p><div class="options">${circles.map((v,i)=>`<button class="option ${checked.includes(i+1)?'selected':''} ${submission(q)&&answer!=null&&answers.includes(i+1)?'correct-choice':''}" data-action="choose" data-number="${i+1}"><span class="option-letter">${v}</span><span class="option-text">${i+1}번 선택지 — 원본 캡처 확인</span></button>`).join('')}</div>`}
       ${renderResult(q,grading)}
-      ${q.subject==='growth-aging'&&q.source?.name?`<p class="fine">기출 · ${esc(q.source.name)} · PDF ${esc(q.source.page)}쪽</p>`:''}${q.source?.image?`<details class="source-card"><summary>기출 원본 이미지 보기 · ${esc(q.source.name)}${q.source.page?' · '+q.source.page+'p':''}</summary><img class="source-image" src="${esc(q.source.image)}" alt="${esc(q.label)} 기출 원본 캡처" loading="lazy" data-action="zoom" data-caption="${esc(q.source.name)}${q.source.page?' · '+q.source.page+'p':''}"><p class="source-warning">기출 원본에는 기존 필기와 정답 표기가 포함되어 있을 수 있습니다. 채점 기준과 해설은 오른쪽 정답 근거 영역에서 확인할 수 있습니다.</p>${q.transcriptionWarning?`<p class="source-warning">${esc(q.transcriptionWarning)}</p>`:''}</details>`:`<div class="review-note" style="margin-top:15px">기출 원본 파일의 별도 이미지가 제공되지 않았습니다. 문제와 선택지는 사용자가 제공한 원문을 기준으로 입력했습니다.</div>`}
+      ${q.subject==='growth-aging'&&q.source?.name?`<p class="fine">기출 · ${esc(q.source.name)} · PDF ${esc(q.source.page)}쪽</p>`:''}${q.source?.image?`<details class="source-card"><summary>기출 원본 이미지 보기 · ${esc(q.source.name)}${q.source.page?' · '+q.source.page+'p':''}</summary><img class="source-image" src="${esc(q.source.image)}" alt="${esc(q.label)} 기출 원본 캡처" loading="lazy" data-action="zoom" data-caption="${esc(q.source.name)}${q.source.page?' · '+q.source.page+'p':''}"><p class="source-warning">기출 원본에는 기존 필기와 정답 표기가 포함되어 있을 수 있습니다. 채점 기준과 해설은 오른쪽 정답 근거 영역에서 확인할 수 있습니다.</p>${q.transcriptionWarning?`<p class="source-warning">${esc(q.transcriptionWarning)}</p>`:''}</details>`:q.isPrediction?'':`<div class="review-note" style="margin-top:15px">기출 원본 파일의 별도 이미지가 제공되지 않았습니다. 문제와 선택지는 사용자가 제공한 원문을 기준으로 입력했습니다.</div>`}
       <div class="question-footer"><div class="quiz-actions"><div class="row"><button class="button secondary small" data-action="step" data-direction="-1" ${curr<=0?'disabled':''}>← 이전</button><button class="button secondary small" data-action="step" data-direction="1" ${curr===scope.length-1?'disabled':''}>다음 →</button></div><div class="row">${restoringReview?'<button class="button ghost small" data-action="back-review">← Review</button>':''}<button class="button ${r.submitted?'secondary':''}" data-action="submit" ${q.archiveUnrecovered?'':q.type==='short'?(!String(r.selected||'').trim()?'disabled':''):(!checked.length?'disabled':'')}>${q.archiveUnrecovered?'미복원 확인 완료':hasSubmittedBefore(q)?'다시 제출':'답안 제출'} &nbsp; ✓</button></div></div>${saysAllCompleted()?`<div class="result-box correct"><b>전체 문항 풀이가 완료되었습니다.</b><p>정답 검토 필요 문항을 제외한 결과는 Review에서 확인할 수 있습니다.</p><button class="button small review-button" data-action="open-review" style="margin-top:11px">최종 Review 열기 →</button></div>`:''}</div>
     </section>`;
   }

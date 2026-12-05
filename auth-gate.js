@@ -46,9 +46,10 @@
     await window.HeonProtected.loadScript('data/h2-catalog.js');
     await window.HeonProtected.loadScript('data/h2-all.js');
     await window.HeonProtected.loadScript('data/h2-review.js');
+    await window.HeonProtected.loadScript('data/h2-reasons.js');
     booted=true;root.className='loading-shell';
     root.innerHTML='<div class="loading-card"><p>HEON ARCHIVE</p><small>승인된 문제은행을 불러오는 중...</small></div>';
-    const app=document.createElement('script');app.src='app.js?v=1.5.0';app.defer=true;
+    const app=document.createElement('script');app.src='app.js?v=h2-dec04';app.defer=true;
     document.head.appendChild(app);
   }
   async function check(userInitiated=false){
